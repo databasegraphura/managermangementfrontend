@@ -2,9 +2,12 @@ import React, { useState, useEffect } from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import './App.css';
 
-// Import your page/layout components
+// Layout Components
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
+import LoginPage from './pages/Login';
+
+// Manager & Team Lead Pages
 import Dashboard from './pages/Dashboard';
 import TotalProjects from './pages/TotalProjects';
 import WorkingProjects from './pages/WorkingProjects';
@@ -15,33 +18,38 @@ import TransferDataToFDBK from './pages/TransferDataToFDBK';
 import Review from './pages/Review';
 import TeamReport from './pages/TeamReport';
 import Salary from './pages/Salary';
+
+// Executive Pages (New)
+import MyProjects from './pages/MyProjects';
+import CompletedProjects from './pages/CompletedProjects';
+import MyPayout from './pages/MyPayout';
+
+// Common Pages
 import Proposals from './pages/Proposals';
 import CustomPlan from './pages/CustomPlan';
 import WorkOrder from './pages/WorkOrder';
 import EditProfile from './pages/EditProfile';
 import Settings from './pages/Settings';
-// Note: A separate Logout component might not be needed if handled in Header/Sidebar
-// import Logout from './pages/Logout'; 
 
-// Import the LoginPage you created
-import LoginPage from './pages/Login'; // Assuming you saved it in 'src/pages/Login.js'
 
-// Main Layout Component (for the authenticated part of the app)
-const MainLayout = ({ children, onLogout }) => {
+// A wrapper for protected routes
+const ProtectedRoute = ({ isAuthenticated, children }) => {
+  if (!isAuthenticated) {
+    return <Navigate to="/login" replace />;
+  }
+  return children;
+};
+
+// Main Layout Component
+const MainLayout = ({ user, onLogout, children }) => {
   const [sidebarOpen, setSidebarOpen] = useState(true);
-
-  const toggleSidebar = () => {
-    setSidebarOpen(!sidebarOpen);
-  };
+  const toggleSidebar = () => setSidebarOpen(!sidebarOpen);
 
   return (
     <div className="layout">
-      <Sidebar isOpen={sidebarOpen} onLogout={onLogout} />
+      <Sidebar isOpen={sidebarOpen} user={user} onLogout={onLogout} />
       <div className={`main ${!sidebarOpen ? 'expanded' : ''}`}>
-        <Header
-          onToggleSidebar={toggleSidebar}
-          onLogout={onLogout}
-        />
+        <Header onToggleSidebar={toggleSidebar} />
         <div className="content">
           {children}
         </div>
@@ -50,46 +58,106 @@ const MainLayout = ({ children, onLogout }) => {
   );
 };
 
-// A wrapper for protected routes
-const ProtectedRoute = ({ isAuthenticated, children }) => {
-  if (!isAuthenticated) {
-    // Redirect them to the /login page, but save the current location they were
-    // trying to go to. This allows us to send them along to that page after login.
-    return <Navigate to="/login" replace />;
-  }
-  return children;
-};
+// Role-based Route Components
+const ManagerRoutes = () => (
+  <Routes>
+    <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/total-projects" element={<TotalProjects />} />
+    <Route path="/working-projects" element={<WorkingProjects />} />
+    <Route path="/team-members" element={<TeamMembers />} />
+    <Route path="/manager-report" element={<ManagerReport />} />
+    <Route path="/team-report" element={<TeamReport />} />
+    <Route path="/received-data" element={<ReceivedData />} />
+    <Route path="/transfer-data" element={<TransferDataToFDBK />} />
+    <Route path="/review" element={<Review />} />
+    <Route path="/salary" element={<Salary />} />
+    <Route path="/proposals" element={<Proposals />} />
+    <Route path="/custom-plan" element={<CustomPlan />} />
+    <Route path="/work-order" element={<WorkOrder />} />
+    <Route path="/edit-profile" element={<EditProfile />} />
+    <Route path="/settings" element={<Settings />} />
+    <Route path="*" element={<Navigate to="/dashboard" />} />
+  </Routes>
+);
+
+const TeamLeadRoutes = () => (
+  <Routes>
+    <Route path="/dashboard" element={<Dashboard />} />
+    <Route path="/projects" element={<TotalProjects />} />
+    <Route path="/team" element={<TeamMembers />} />
+    <Route path="/edit-profile" element={<EditProfile />} />
+    <Route path="*" element={<Navigate to="/dashboard" />} />
+  </Routes>
+);
+
+const ExecutiveRoutes = () => (
+  <Routes>
+    <Route path="/my-projects" element={<MyProjects />} />
+    <Route path="/completed-projects" element={<CompletedProjects />} />
+    <Route path="/my-payout" element={<MyPayout />} />
+    <Route path="/edit-profile" element={<EditProfile />} />
+    <Route path="*" element={<Navigate to="/my-projects" />} />
+  </Routes>
+);
 
 
 function App() {
-  // State to track if user is authenticated
+  const [user, setUser] = useState(null);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
 
-  // Check for auth token in localStorage on initial component mount
   useEffect(() => {
-    const token = localStorage.getItem('authToken');
-    if (token) {
-      setIsAuthenticated(true);
-    }
-    setIsLoading(false); // Finished checking for token
+    const validateToken = async () => {
+      const token = localStorage.getItem('authToken');
+      if (token) {
+        try {
+          const apiUrl = `${process.env.REACT_APP_API_URL}/api/users/me`;
+          const response = await fetch(apiUrl, {
+            headers: { 'Authorization': `Bearer ${token}` }
+          });
+          if (response.ok) {
+            const data = await response.json();
+            setUser(data.data.user);
+            setIsAuthenticated(true);
+          } else {
+            handleLogout();
+          }
+        } catch (error) {
+          handleLogout();
+        }
+      }
+      setIsLoading(false);
+    };
+    validateToken();
   }, []);
 
-  // Function to be passed to LoginPage to update auth state
-  const handleLogin = (user, token) => {
+  const handleLogin = (loggedInUser, token) => {
     localStorage.setItem('authToken', token);
+    setUser(loggedInUser);
     setIsAuthenticated(true);
   };
 
-  // Function to handle user logout
   const handleLogout = () => {
     localStorage.removeItem('authToken');
+    setUser(null);
     setIsAuthenticated(false);
   };
 
-  // While checking for the token, we can show a loading spinner or null
+  const renderRoutesForRole = (role) => {
+    switch (role) {
+      case 'manager':
+        return <ManagerRoutes />;
+      case 'team_lead':
+        return <TeamLeadRoutes />;
+      case 'executive':
+        return <ExecutiveRoutes />;
+      default:
+        return <Navigate to="/login" />;
+    }
+  };
+
   if (isLoading) {
-    return <div>Loading...</div>; // Or a proper loading component
+    return <div>Loading...</div>;
   }
 
   return (
@@ -97,39 +165,14 @@ function App() {
       <Routes>
         <Route
           path="/login"
-          element={
-            !isAuthenticated ? (
-              <LoginPage onLogin={handleLogin} />
-            ) : (
-              <Navigate to="/dashboard" />
-            )
-          }
+          element={!isAuthenticated ? <LoginPage onLogin={handleLogin} /> : <Navigate to="/" />}
         />
-
         <Route
           path="/*"
           element={
             <ProtectedRoute isAuthenticated={isAuthenticated}>
-              <MainLayout onLogout={handleLogout}>
-                <Routes>
-                  <Route path="/dashboard" element={<Dashboard />} />
-                  <Route path="/total-projects" element={<TotalProjects />} />
-                  <Route path="/working-projects" element={<WorkingProjects />} />
-                  <Route path="/team-members" element={<TeamMembers />} />
-                  <Route path="/manager-report" element={<ManagerReport />} />
-                  <Route path="/received-data" element={<ReceivedData />} />
-                  <Route path="/transfer-data" element={<TransferDataToFDBK />} />
-                  <Route path="/review" element={<Review />} />
-                  <Route path="/team-report" element={<TeamReport />} />
-                  <Route path="/salary" element={<Salary />} />
-                  <Route path="/proposals" element={<Proposals />} />
-                  <Route path="/custom-plan" element={<CustomPlan />} />
-                  <Route path="/work-order" element={<WorkOrder />} />
-                  <Route path="/edit-profile" element={<EditProfile />} />
-                  <Route path="/settings" element={<Settings />} />
-                  {/* Redirect any other nested path to the dashboard */}
-                  <Route path="*" element={<Navigate to="/dashboard" />} />
-                </Routes>
+              <MainLayout user={user} onLogout={handleLogout}>
+                {user && renderRoutesForRole(user.role)}
               </MainLayout>
             </ProtectedRoute>
           }
